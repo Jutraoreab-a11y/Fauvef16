@@ -18,12 +18,14 @@ interface ModelsDrawerProps {
 
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 
-/** Connexion par lien magique (seulement quand Supabase est configuré). */
+/** Connexion par Google ou mot de passe (seulement quand Supabase est configuré). */
 function SupabaseLogin({ onSignedIn }: { onSignedIn: () => void }) {
   const supabase = supabaseClient();
   const [email, setEmail] = useState('');
   const [userEmail, setUserEmail] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
+  const [password, setPassword] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(() => {
@@ -48,31 +50,58 @@ function SupabaseLogin({ onSignedIn }: { onSignedIn: () => void }) {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: { emailRedirectTo: window.location.origin },
-    });
-    if (error) {
-      setFailure(`Envoi du lien impossible : ${error.message}`);
-      return;
-    }
+    setBusy(true);
     setFailure(null);
-    setSent(true);
+    const { error } = creating
+      ? await supabase.auth.signUp({ email, password })
+      : await supabase.auth.signInWithPassword({ email, password });
+    setBusy(false);
+    if (!error) return;
+    if (error.code === 'user_already_exists') setFailure('Un compte existe déjà avec cette adresse. Connectez-vous, ou passez par Google.');
+    else if (error.code === 'invalid_credentials') setFailure('E-mail ou mot de passe incorrect.');
+    else setFailure(creating ? 'Création impossible. Vérifiez l’adresse et le mot de passe.' : 'Connexion impossible pour le moment. Réessayez.');
   };
 
-  return sent ? (
-    <p className="muted small">Lien envoyé à {email}. Ouvrez-le pour retrouver vos modèles.</p>
-  ) : (
+  const withGoogle = async () => {
+    setBusy(true);
+    setFailure(null);
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin },
+    });
+    if (error) {
+      setBusy(false);
+      setFailure('Connexion impossible pour le moment. Réessayez.');
+    }
+  };
+
+  return (
     <form className="login-form" onSubmit={(event) => { void submit(event); }}>
       <p className="muted small">Connectez-vous pour enregistrer et retrouver vos modèles sur tous vos appareils.</p>
+      <button className="btn full" type="button" disabled={busy} onClick={() => { void withGoogle(); }}>Continuer avec Google</button>
       <input
         type="email"
         required
         placeholder="votre@email.com"
+        aria-label="Adresse e-mail"
+        autoComplete="email"
         value={email}
         onChange={(event) => setEmail(event.currentTarget.value)}
       />
-      <button className="btn primary full" type="submit">Recevoir un lien de connexion</button>
+      <input
+        type="password"
+        required
+        minLength={creating ? 8 : undefined}
+        placeholder={creating ? 'Mot de passe (8 caractères minimum)' : 'Mot de passe'}
+        aria-label="Mot de passe"
+        autoComplete={creating ? 'new-password' : 'current-password'}
+        value={password}
+        onChange={(event) => setPassword(event.currentTarget.value)}
+      />
+      <button className="btn primary full" type="submit" disabled={busy}>{creating ? 'Créer mon compte' : 'Se connecter'}</button>
+      <button className="linkbtn" type="button" onClick={() => { setCreating(!creating); setFailure(null); }}>
+        {creating ? 'J’ai déjà un compte' : 'Créer un compte'}
+      </button>
       {failure && <p className="small" role="alert">{failure}</p>}
     </form>
   );
