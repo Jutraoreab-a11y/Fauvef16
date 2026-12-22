@@ -13,6 +13,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         className="bg-[#0B0D10] text-[#E6E8EC] antialiased"
         style={{ margin: 0 }}
       >
+        {/* Première visite : la présentation du produit, une seule fois. */}
+        <script dangerouslySetInnerHTML={{ __html: `try{if(!localStorage.getItem("fauve_vu")){if(localStorage.length===0&&!location.search&&!location.hash&&location.pathname==="/")location.replace("/decouvrir.html");else localStorage.setItem("fauve_vu","1")}}catch(e){}` }} />
         {children}
       </body>
     </html>
