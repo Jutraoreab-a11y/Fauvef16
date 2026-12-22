@@ -119,5 +119,5 @@ export function garmentKindOf(spec: StudioSpec, type: 'apparel' | 'gear'): strin
 }
 
 export function garmentName(spec: StudioSpec, type: 'apparel' | 'gear'): string {
-  return garmentEntry(garmentKindOf(spec, type))?.label ?? BASES[type].name;
+  return spec.model?.label ?? garmentEntry(garmentKindOf(spec, type))?.label ?? BASES[type].name;
 }

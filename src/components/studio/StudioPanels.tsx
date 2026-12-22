@@ -4,9 +4,10 @@ import { useEffect, useState } from 'react';
 import type { ChangeEvent, DragEvent, FormEvent } from 'react';
 import type { HexColor, ProductType } from '@/types/famal-spec';
 import { CHIPS, MATERIALS } from './data';
-import { GARMENTS, GARMENT_CATEGORIES, garmentKindOf, garmentName } from './catalogue';
+import { GARMENTS, garmentKindOf, garmentName } from './catalogue';
 import { ColorMaterial, ComponentEditors } from './ComponentEditors';
 import { materialsFor, zoneInUse } from './utils';
+import { FabricShelf, type Fabric } from './QuickBar';
 import type { GarmentOptions } from './garment-options';
 import type {
   ChatMessage,
@@ -25,9 +26,14 @@ interface LeftPanelProps {
   analyzing: boolean;
   pipeline: PipelineStepState[];
   analysisLog: string[];
+  brush: Fabric | null;
+  onOpenLibrary: () => void;
+  onNewFromPhoto: () => void;
+  onFabricPick: (fabric: Fabric) => void;
+  onBrush: (fabric: Fabric | null) => void;
+  onRemoveBackground: () => void;
   onImageFile: (file: File | undefined) => void;
   onLogoFile: (file: File | undefined) => void;
-  onTypeChange: (type: ProductType) => void;
   onGarmentSelect: (kind: string) => void;
   onAnalyze: () => void;
   onSelectZone: (id: string) => void;
@@ -42,14 +48,17 @@ interface LeftPanelProps {
 
 interface AssistantPanelProps {
   type: ProductType;
+  /** Pièce de la bibliothèque : on propose des exemples qui marchent dessus. */
+  fromLibrary: boolean;
+  hasCollar: boolean;
   messages: ChatMessage[];
   onSubmit: (text: string) => void;
 }
 
 const PIPELINE_LABELS = [
-  'Détourer le produit',
-  'Repérer zones et couleurs',
-  'Assembler le modèle',
+  'Lire la photo',
+  'Trouver les couleurs',
+  'Colorer le modèle',
 ];
 
 function isHexColor(value: string): value is HexColor {
@@ -133,49 +142,15 @@ function ZoneEditor({
   );
 }
 
-function GarmentPicker({
-  current,
-  onGarmentSelect,
-}: {
-  current: string;
-  onGarmentSelect: (kind: string) => void;
-}) {
-  // Vêtement affiché : celui du studio, ou un modèle « à créer » consulté dans la liste.
-  const [viewing, setViewing] = useState(current);
-  useEffect(() => setViewing(current), [current]);
-  const garment = GARMENTS.find((item) => item.id === viewing) ?? GARMENTS[0];
-
+/** Bases calculées par le studio : seules à proposer col, poches et fermeture réglables. */
+function GarmentPicker({ current, onGarmentSelect }: { current: string | null; onGarmentSelect: (kind: string) => void }) {
   return (
-    <div className="garment-picker">
-      <p className="eyebrow">Vêtement</p>
-      <select
-        id="garmentSelect"
-        value={garment.id}
-        onChange={(event) => {
-          const next = GARMENTS.find((item) => item.id === event.currentTarget.value);
-          if (!next) return;
-          setViewing(next.id);
-          if (next.base) onGarmentSelect(next.id);
-        }}
-      >
-        {GARMENT_CATEGORIES.map((category) => (
-          <optgroup key={category.id} label={category.label}>
-            {GARMENTS.filter((item) => item.category === category.id).map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.base ? item.label : `${item.label} (à créer)`}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-      <p className="muted small">
-        {garment.base ? 'Modèle disponible : 3D et patron éclaté prêts à modifier.' : 'Modèle à créer. Pièces prévues :'}
-      </p>
-      <ul className="piece-list">
-        {garment.pieces.map((piece) => (
-          <li key={piece}>{piece}</li>
-        ))}
-      </ul>
+    <div className="chips">
+      {GARMENTS.filter((item) => item.base).map((item) => (
+        <button key={item.id} type="button" className="btn ghost" aria-pressed={current === item.id} onClick={() => onGarmentSelect(item.id)}>
+          {item.label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -190,9 +165,14 @@ export function LeftPanel({
   analyzing,
   pipeline,
   analysisLog,
+  brush,
+  onOpenLibrary,
+  onNewFromPhoto,
+  onFabricPick,
+  onBrush,
+  onRemoveBackground,
   onImageFile,
   onLogoFile,
-  onTypeChange,
   onGarmentSelect,
   onAnalyze,
   onSelectZone,
@@ -207,8 +187,12 @@ export function LeftPanel({
   return (
     <aside className="panel left">
       <section className="block">
-        <p className="eyebrow">Étape 1</p>
-        <h2>Importer un produit</h2>
+        <h2>1. Le modèle</h2>
+        <button className="btn full" type="button" onClick={onOpenLibrary}>{garmentName(spec, type)} · changer</button>
+      </section>
+
+      <section className="block">
+        <h2>2. Votre photo <span className="muted">(facultatif)</span></h2>
         <label
           className="dropzone"
           onDragOver={(event: DragEvent<HTMLLabelElement>) => event.preventDefault()}
@@ -229,38 +213,17 @@ export function LeftPanel({
             <span>Glissez une photo ici, ou cliquez pour choisir</span>
           )}
         </label>
-        <p className="hint">Photo de face sur fond clair. Un croquis ou une photo de téléphone suffit.</p>
-        <GarmentPicker current={garmentKindOf(spec, type)} onGarmentSelect={onGarmentSelect} />
-        <div className="seg" id="baseSeg">
-          <button
-            type="button"
-            className={type === 'apparel' ? 'active' : ''}
-            aria-pressed={type === 'apparel'}
-            onClick={() => onTypeChange('apparel')}
-          >
-            Vêtement
-          </button>
-          <button
-            type="button"
-            className={type === 'gear' ? 'active' : ''}
-            aria-pressed={type === 'gear'}
-            onClick={() => onTypeChange('gear')}
-          >
-            Équipement
-          </button>
-        </div>
-        <p className="muted small">
-          {garmentName(spec, type)} : {spec.zones.filter((zone) => zoneInUse(spec, zone.id)).map((zone) => zone.label).join(', ')}.
-        </p>
-      </section>
-
-      <section className="block">
-        <p className="eyebrow">Étape 2</p>
-        <h2>Analyser</h2>
-        <button className="btn full" type="button" disabled={analyzing} onClick={onAnalyze}>
-          {analyzing ? 'Analyse en cours…' : 'Analyser le produit'}
+        <p className="hint">Le produit prend les couleurs de votre photo. Fond clair et uni de préférence.</p>
+        {imageUrl && <button className="btn ghost full" type="button" onClick={onRemoveBackground}>Retirer le fond</button>}
+        <details className="more">
+        <summary>Bases à col et poches réglables</summary>
+        <GarmentPicker current={spec.model ? null : garmentKindOf(spec, type)} onGarmentSelect={onGarmentSelect} />
+        <button className="linkbtn" type="button" onClick={onNewFromPhoto}>Nouveau modèle depuis une photo</button>
+        </details>
+        <button className="btn full" type="button" disabled={analyzing || !imageUrl} onClick={onAnalyze}>
+          {analyzing ? 'Analyse en cours…' : 'Prendre les couleurs de la photo'}
         </button>
-        <ol className="steps">
+        {(analyzing || analysisLog.length > 0) && <ol className="steps">
           {PIPELINE_LABELS.map((label, index) => {
             const state = pipeline[index];
             const className = state === 'done' ? 'done' : state === 'running' ? 'run' : '';
@@ -273,16 +236,15 @@ export function LeftPanel({
               </li>
             );
           })}
-        </ol>
+        </ol>}
         <div className="log">
           {analysisLog.map((line, index) => <div key={`${index}-${line}`}>{line}</div>)}
         </div>
       </section>
 
       <section className="block">
-        <p className="eyebrow">Étape 3</p>
-        <h2>Ajuster</h2>
-        <p className="hint">Cliquez une partie du produit dans la vue, ou choisissez-la ci-dessous.</p>
+        <h2>3. Couleurs et matières</h2>
+        <p className="hint">Cliquez une partie du produit, sur l’image ou ci-dessous.</p>
         <div id="zones">
           {spec.zones.filter((zone) => zoneInUse(spec, zone.id)).map((zone) => (
             <ZoneEditor
@@ -299,6 +261,8 @@ export function LeftPanel({
         </div>
       </section>
 
+      <FabricShelf active={brush} hasZone={Boolean(selected)} onPick={onFabricPick} onBrush={onBrush} />
+
       <ComponentEditors
         spec={spec}
         selected={selected}
@@ -310,7 +274,7 @@ export function LeftPanel({
       />
 
       <section className="block">
-        <h2>Proportions</h2>
+        <h2>4. Dimensions</h2>
         <div id="sliders">
           {/* La hauteur du col se règle dans le bloc « Col et poches ». */}
           {spec.sliders.filter((slider) => !(spec.garment && slider.id === 'col_hauteur')).map((slider) => (
@@ -333,7 +297,7 @@ export function LeftPanel({
       </section>
 
       <section className="block">
-        <h2>Logos et patchs</h2>
+        <h2>5. Logos</h2>
         <label className="btn ghost full">
           Ajouter un logo
           <input
@@ -345,7 +309,7 @@ export function LeftPanel({
         </label>
         <div id="assets">
           {assets.length === 0 ? (
-            <p className="muted small">Aucun logo ni patch. Importez un fichier ou demandez-le au copilote.</p>
+            <p className="muted small">Aucun logo pour l’instant.</p>
           ) : assets.map((asset) => (
             <div className="asset" data-asset={asset.id} key={asset.id}>
               <div className="asset-head">
@@ -363,12 +327,12 @@ export function LeftPanel({
                 }}
               >
                 {(['logo', 'patch', 'label'] as const).map((kind) => (
-                  <option key={kind} value={kind}>{kind}</option>
+                  <option key={kind} value={kind}>{{ logo: 'Logo imprimé', patch: 'Écusson cousu', label: 'Étiquette' }[kind]}</option>
                 ))}
               </select>
               {([
-                ['x', 'Position X', -0.4, 0.4],
-                ['y', 'Position Y', -0.5, 0.5],
+                ['x', 'Gauche / droite', -0.4, 0.4],
+                ['y', 'Haut / bas', -0.5, 0.5],
                 ['size', 'Taille', 0.05, 0.4],
               ] as const).map(([key, label, min, max]) => (
                 <div className="slider" key={key}>
@@ -392,9 +356,16 @@ export function LeftPanel({
   );
 }
 
-export function AssistantPanel({ type, messages, onSubmit }: AssistantPanelProps) {
+const LIBRARY_CHIPS: Record<ProductType, string[]> = {
+  apparel: ['Passe le corps en noir mat', 'Le corps en bleu marine', 'Le col en rouge', 'Rends la coupe plus large'],
+  gear: ['Le pouce en rouge', 'La manchette en blanc', 'La coque en cuir mat noir', 'Ajoute du rembourrage'],
+};
+
+export function AssistantPanel({ type, fromLibrary, hasCollar, messages, onSubmit }: AssistantPanelProps) {
   const [input, setInput] = useState('');
-  const chips = CHIPS[type];
+  const chips = fromLibrary
+    ? LIBRARY_CHIPS[type].map((chip) => (hasCollar || chip !== 'Le col en rouge' ? chip : 'La ceinture en rouge'))
+    : CHIPS[type];
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -405,10 +376,9 @@ export function AssistantPanel({ type, messages, onSubmit }: AssistantPanelProps
   };
 
   return (
-    <aside className="panel right copilot">
+    <>
       <div className="copilot-head">
-        <p className="eyebrow">Assistant</p>
-        <h2>Décrire une modification</h2>
+        <h2>Que voulez-vous changer ?</h2>
         <div className="chips">
           {chips.map((prompt) => (
             <button className="chip" type="button" key={prompt} onClick={() => onSubmit(prompt)}>
@@ -421,7 +391,6 @@ export function AssistantPanel({ type, messages, onSubmit }: AssistantPanelProps
         {messages.map((message, index) => (
           <div className={`msg ${message.role}`} key={`${index}-${message.text}`}>
             {message.text}
-            {message.pre && <pre>{message.pre}</pre>}
           </div>
         ))}
       </div>
@@ -429,12 +398,12 @@ export function AssistantPanel({ type, messages, onSubmit }: AssistantPanelProps
         <input
           type="text"
           autoComplete="off"
-          placeholder="Par exemple : passez le corps en noir mat"
+          placeholder="Ex. : les manches en noir"
           value={input}
           onChange={(event: ChangeEvent<HTMLInputElement>) => setInput(event.currentTarget.value)}
         />
         <button className="btn primary" type="submit">Appliquer</button>
       </form>
-    </aside>
+    </>
   );
 }

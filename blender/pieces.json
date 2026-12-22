@@ -1,0 +1,102 @@
+{
+  "tshirt-court": {
+    "module": "haut",
+    "categorie": "textile",
+    "label": "T-shirt manches courtes",
+    "reglages": {
+      "longueur": 71,
+      "aisance": 2.8,
+      "ampleur": 0.45,
+      "manche": 24,
+      "manche_large": 1.0
+    }
+  },
+  "tshirt-long": {
+    "module": "haut",
+    "categorie": "textile",
+    "label": "T-shirt manches longues",
+    "reglages": {
+      "longueur": 71,
+      "aisance": 2.4,
+      "ampleur": 0.4,
+      "manche": 57,
+      "manche_large": 0.92
+    }
+  },
+  "sweat-capuche": {
+    "module": "haut",
+    "categorie": "textile",
+    "label": "Sweat à capuche",
+    "reglages": {
+      "longueur": 68,
+      "aisance": 4.4,
+      "ampleur": 0.7,
+      "manche": 58,
+      "epaule_tombante": 2.5,
+      "col": "capuche",
+      "bas_cote": 6.5,
+      "poignet": 6.5,
+      "poche": "kangourou",
+      "epaisseur": 2.6,
+      "souplesse": 1.6,
+      "surplus": 0.018
+    }
+  },
+  "bomber": {
+    "module": "haut",
+    "categorie": "textile",
+    "label": "Bomber zippé",
+    "reglages": {
+      "longueur": 65,
+      "aisance": 4.6,
+      "ampleur": 0.7,
+      "manche": 58,
+      "epaule_tombante": 1.5,
+      "col": "bord_cote",
+      "bas_cote": 6,
+      "poignet": 6,
+      "fermeture": "zip",
+      "poche": "laterales",
+      "epaisseur": 2.2,
+      "souplesse": 0.9,
+      "surplus": 0.03
+    }
+  },
+  "short-combat": {
+    "module": "bas",
+    "categorie": "textile",
+    "label": "Short de sport",
+    "reglages": {
+      "longueur": 44,
+      "aisance": 2.6,
+      "ampleur": 0.75,
+      "cheville": 0,
+      "bandes": true,
+      "poche": "aucune",
+      "souplesse": 0.25
+    }
+  },
+  "jogging": {
+    "module": "bas",
+    "categorie": "textile",
+    "label": "Jogging",
+    "reglages": {
+      "longueur": 95,
+      "aisance": 2.6,
+      "ampleur": 0.35,
+      "cheville": 6,
+      "epaisseur": 2.2,
+      "souplesse": 1.0
+    }
+  },
+  "gant-boxe": {
+    "module": "gant",
+    "categorie": "equipement",
+    "label": "Gant de boxe",
+    "reglages": {
+      "poids_oz": 14,
+      "rembourrage": 1.0,
+      "manchette": 12
+    }
+  }
+}

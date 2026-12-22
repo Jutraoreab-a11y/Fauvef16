@@ -1,4 +1,5 @@
 import type { ClosureFinish, ClosureType, CollarStyle, GarmentOptions, PocketFormat, PocketLevel, PocketSide } from './garment-options';
+import type { ModelRef } from './library';
 import type {
   AssetType,
   HexColor,
@@ -17,6 +18,18 @@ export interface StudioSpec {
   sliders: SliderSpec[];
   /** Col et poches du vêtement (absent pour l'équipement). */
   garment?: GarmentOptions;
+  /** Modèle 3D venant de la bibliothèque ou de Blender (absent pour les bases calculées). */
+  model?: ModelRef;
+  /** En-tête de la fiche pour l'usine. */
+  tech?: TechInfo;
+}
+
+export interface TechInfo {
+  reference: string;
+  season: string;
+  lining: string;
+  size: string;
+  notes: string;
 }
 
 export type StudioAssetKind = Exclude<AssetType, 'texture' | 'render'>;
@@ -69,4 +82,14 @@ export interface StudioSnapshot {
   assets: StudioAsset[];
   image: HTMLImageElement | null;
   lightTheme: boolean;
+}
+
+/** Étape enregistrée automatiquement : on peut y revenir, la comparer ou en faire une variante. */
+export interface StudioVersion {
+  id: string;
+  at: string;
+  label: string;
+  type: ProductType;
+  spec: StudioSpec;
+  thumbnail: string | null;
 }

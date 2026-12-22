@@ -6,10 +6,13 @@ import { EffectComposer, N8AO, ToneMapping } from '@react-three/postprocessing';
 import { ToneMappingMode } from 'postprocessing';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState, type MutableRefObject } from 'react';
 import type { WebGLRenderer } from 'three';
 import { MATERIALS } from './data';
-import { garmentFrontZ, mannequinGeometries, vestParts, type ProductPart } from './garment';
+import { garmentFrontZ, mannequinGeometries, type ProductPart } from './garment';
+import { frontDepth, libraryMannequin } from './glb-parts';
+import { useProductParts } from './product-parts';
+import type { LibraryModule } from './library';
 import type {
   StudioAsset,
   StudioContext,
@@ -27,7 +30,12 @@ interface StudioCanvasProps {
   context: StudioContext;
   lightTheme: boolean;
   realistic: boolean;
+  /** Rotation lente à 360° pour présenter le produit. */
+  turntable: boolean;
   onSelect: (id: string | null) => void;
+  onError: (message: string) => void;
+  /** Donne la zone située sous un point de l'écran (dépôt d'une matière). */
+  pickZone: MutableRefObject<((clientX: number, clientY: number) => string | null) | null>;
   onRendererReady: (renderer: WebGLRenderer) => void;
 }
 
@@ -194,72 +202,14 @@ function sheenTint(hex: string): THREE.Color {
   return new THREE.Color(hex).lerp(new THREE.Color('#ffffff'), 0.35);
 }
 
-function gloveParts(values: Record<string, number>): ProductPart[] {
-  const padding = 0.9 + (values.rembourrage ?? 50) * 0.003;
-  const cuffHeight = 0.5 + (values.longueur_manchette ?? 45) * 0.008;
-  return [
-    {
-      id: 'shell',
-      zone: 'coque',
-      geometry: new THREE.SphereGeometry(1, 64, 40)
-        .scale(0.66 * padding, 0.72 * padding, 0.6 * padding)
-        .translate(0, 0.2, 0),
-    },
-    {
-      id: 'thumb',
-      zone: 'pouce',
-      geometry: new THREE.CapsuleGeometry(0.17, 0.32, 12, 24)
-        .rotateZ(0.5)
-        .translate(-0.52, -0.05, 0.14),
-    },
-    {
-      id: 'palm',
-      zone: 'paume',
-      geometry: new THREE.SphereGeometry(1, 48, 32)
-        .scale(0.5, 0.42, 0.42)
-        .translate(0.08, -0.2, 0.34),
-    },
-    {
-      id: 'cuff',
-      zone: 'manchette',
-      geometry: new THREE.CylinderGeometry(0.5, 0.56, cuffHeight, 48, 1, true)
-        .translate(0, -0.35 - cuffHeight / 2, 0),
-    },
-    {
-      id: 'strap',
-      zone: 'scratch',
-      geometry: new THREE.CylinderGeometry(0.535, 0.535, 0.16, 48, 1, true)
-        .translate(0, -0.35 - cuffHeight * 0.35, 0),
-    },
-    {
-      id: 'stitch',
-      zone: 'couture',
-      geometry: new THREE.TorusGeometry(0.5, 0.012, 8, 64)
-        .rotateX(Math.PI / 2)
-        .translate(0, -0.35, 0),
-    },
-  ];
-}
-
 function ProductMeshes({
+  parts,
   type,
   spec,
   selected,
   view,
   onSelect,
-}: Pick<StudioCanvasProps, 'type' | 'spec' | 'selected' | 'view' | 'onSelect'>) {
-  const sliderKey = JSON.stringify(spec.sliders.map(({ id, value }) => [id, value]));
-  const values = useMemo(
-    () => Object.fromEntries(spec.sliders.map(({ id, value }) => [id, value])),
-    [sliderKey],
-  );
-  const garmentKey = JSON.stringify(spec.garment ?? null);
-  const parts = useMemo(
-    () => (type === 'apparel' ? vestParts(values, spec.garment) : gloveParts(values)),
-    // garmentKey suit le contenu des options : on ne reconstruit pas à chaque rendu.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [type, values, garmentKey],
-  );
+}: Pick<StudioCanvasProps, 'type' | 'spec' | 'selected' | 'view' | 'onSelect'> & { parts: ProductPart[] }) {
   const textures = useMemo(createTextureMaps, []);
   const zones = useMemo(() => new Map(spec.zones.map((zone) => [zone.id, zone])), [spec.zones]);
 
@@ -270,16 +220,12 @@ function ProductMeshes({
     });
   }, [textures]);
 
-  useEffect(() => () => {
-    parts.forEach((part) => part.geometry.dispose());
-  }, [parts]);
-
   return (
     <group>
       {parts.map((part) => {
         const zone = zones.get(part.zone);
         if (!zone) return null;
-        const isHiddenFromBack = type === 'apparel' && view === 'dos' && BACK_HIDE.has(part.zone);
+        const isHiddenFromBack = type === 'apparel' && !spec.model && view === 'dos' && BACK_HIDE.has(part.zone);
         const materialMap = zone.material === 'maille épaisse'
           ? textures.rib
           : zone.material === 'cuir mat' || zone.material === 'cuir brillant'
@@ -295,6 +241,7 @@ function ProductMeshes({
           <mesh
             key={part.id}
             geometry={part.geometry}
+            userData={{ zone: part.zone }}
             visible={!isHiddenFromBack}
             castShadow
             receiveShadow
@@ -349,13 +296,27 @@ function materialProperties(zone: StudioZone) {
 }
 
 function Mannequin({
+  module,
   type,
   lightTheme,
   context,
-}: Pick<StudioCanvasProps, 'type' | 'lightTheme' | 'context'>) {
+}: Pick<StudioCanvasProps, 'type' | 'lightTheme' | 'context'> & { module: LibraryModule | null }) {
   // Un peu plus clair qu'avant en thème sombre, pour que le mannequin se détache du fond.
   const color = lightTheme ? '#d6d1c9' : '#3a3d44';
-  const geometries = useMemo(() => (type === 'apparel' ? mannequinGeometries() : []), [type]);
+  const base = useMemo(() => (type === 'apparel' && !module ? mannequinGeometries() : []), [type, module]);
+  const [loaded, setLoaded] = useState<THREE.BufferGeometry[]>([]);
+  useEffect(() => {
+    if (!module || context !== 'mannequin') return undefined;
+    let active = true;
+    libraryMannequin(module)
+      .then((next) => { if (active) setLoaded(next); })
+      .catch(() => { if (active) setLoaded([]); });
+    return () => {
+      active = false;
+      setLoaded([]);
+    };
+  }, [module, context]);
+  const geometries = module ? loaded : base;
   useEffect(() => () => geometries.forEach((geometry) => geometry.dispose()), [geometries]);
 
   return (
@@ -396,11 +357,14 @@ function AssetDecal({
   type,
   view,
   values,
+  parts,
 }: {
   asset: StudioAsset;
   type: StudioCanvasProps['type'];
   view: StudioView;
   values: Record<string, number>;
+  /** Pièces chargées depuis un fichier : le logo se pose sur leur surface réelle. */
+  parts: ProductPart[] | null;
 }) {
   const texture = useMemo(
     () => asset.image ? new THREE.CanvasTexture(asset.image) : patchTexture('PATCH'),
@@ -413,7 +377,8 @@ function AssetDecal({
   const x = asset.x * 1.4;
   const y = asset.y * 1.6 + (type === 'apparel' ? 0.3 : -0.1);
   // Sur le gilet, le patch est plaqué sur la face avant au lieu de flotter à profondeur fixe.
-  const z = type === 'apparel' ? garmentFrontZ(values, x, y) + 0.03 : 0.66;
+  const measured = useMemo(() => (parts?.length ? frontDepth(parts, x, y) + 0.02 : null), [parts, x, y]);
+  const z = measured ?? (type === 'apparel' ? garmentFrontZ(values, x, y) + 0.03 : 0.66);
 
   return (
     <mesh position={[x, y, z]} visible={view !== 'dos'}>
@@ -433,7 +398,7 @@ function AssetDecal({
 // par exemple quand le patron à plat s'ouvre à côté.
 const FRAME_WIDTH = 2.5;
 
-function CameraRig({ view }: { view: StudioView }) {
+function CameraRig({ view, frameWidth, turntable }: { view: StudioView; frameWidth: number; turntable: boolean }) {
   const { camera, size } = useThree();
   const [baseDistance, height] = VIEW_CAMERA[view];
   const aspect = size.width / Math.max(size.height, 1);
@@ -441,7 +406,7 @@ function CameraRig({ view }: { view: StudioView }) {
   const halfTan = Math.tan(THREE.MathUtils.degToRad(fov / 2));
   const distance = view === 'detail'
     ? baseDistance
-    : Math.max(baseDistance, FRAME_WIDTH / (2 * halfTan * aspect));
+    : Math.max(baseDistance, frameWidth / (2 * halfTan * aspect));
 
   useEffect(() => {
     camera.position.set(0, height, distance);
@@ -456,8 +421,30 @@ function CameraRig({ view }: { view: StudioView }) {
       minDistance={2.2}
       maxDistance={14}
       enableDamping
+      autoRotate={turntable}
+      autoRotateSpeed={3}
     />
   );
+}
+
+/** Relie un point de l'écran à une zone du produit (glisser-déposer d'une matière). */
+function ZonePicker({ pickZone }: Pick<StudioCanvasProps, 'pickZone'>) {
+  const { camera, gl, scene } = useThree();
+  useEffect(() => {
+    pickZone.current = (clientX, clientY) => {
+      const box = gl.domElement.getBoundingClientRect();
+      const point = new THREE.Vector2(
+        ((clientX - box.left) / box.width) * 2 - 1,
+        1 - ((clientY - box.top) / box.height) * 2,
+      );
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(point, camera);
+      const hit = ray.intersectObjects(scene.children, true).find(({ object }) => typeof object.userData.zone === 'string');
+      return hit ? (hit.object.userData.zone as string) : null;
+    };
+    return () => { pickZone.current = null; };
+  }, [camera, gl, scene, pickZone]);
+  return null;
 }
 
 /**
@@ -482,7 +469,7 @@ function StudioLighting({ realistic }: { realistic: boolean }) {
 
   useEffect(() => {
     scene.environmentIntensity = realistic ? 0.85 : 0.5;
-    gl.toneMappingExposure = realistic ? 1.15 : 1.05;
+    gl.toneMappingExposure = realistic ? 0.72 : 0.68;
   }, [realistic, gl, scene]);
 
   return (
@@ -517,9 +504,14 @@ export default function StudioCanvas({
   context,
   lightTheme,
   realistic,
+  turntable,
   onSelect,
+  onError,
   onRendererReady,
+  pickZone,
 }: StudioCanvasProps) {
+  const parts = useProductParts(type, spec, onError);
+  const module = spec.model?.module ?? null;
   const values = useMemo(
     () => Object.fromEntries(spec.sliders.map(({ id, value }) => [id, value])),
     [spec.sliders],
@@ -551,8 +543,9 @@ export default function StudioCanvas({
       )}
       {/* Mannequin, vêtement et patchs tournent ensemble : ils ne peuvent plus se décaler. */}
       <group rotation-y={VIEW_ROTATION[view]}>
-        <Mannequin type={type} lightTheme={lightTheme} context={context} />
+        <Mannequin module={module} type={type} lightTheme={lightTheme} context={context} />
         <ProductMeshes
+          parts={parts}
           type={type}
           spec={spec}
           selected={selected}
@@ -560,10 +553,11 @@ export default function StudioCanvas({
           onSelect={onSelect}
         />
         {assets.map((asset) => (
-          <AssetDecal key={asset.id} asset={asset} type={type} view={view} values={values} />
+          <AssetDecal key={asset.id} asset={asset} type={type} view={view} values={values} parts={module ? parts : null} />
         ))}
       </group>
-      <CameraRig view={view} />
+      <CameraRig view={view} frameWidth={module === 'haut' ? 3.5 : FRAME_WIDTH} turntable={turntable} />
+      <ZonePicker pickZone={pickZone} />
       {/* Ombres de contact entre les volumes (plis, aisselles, sous la capuche) puis rendu des couleurs. */}
       <EffectComposer multisampling={4}>
         <N8AO aoRadius={0.22} distanceFalloff={0.6} intensity={realistic ? 3 : 2.2} quality="medium" color="#1b1712" />

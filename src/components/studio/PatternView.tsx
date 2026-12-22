@@ -12,6 +12,7 @@ import {
   sleevesFromEnd,
 } from './flat-pattern';
 import { GARMENT_TOP, HALF_ZIP_BOTTOM, buttonHeights, defaultGarmentOptions } from './garment-options';
+import { LibraryPattern } from './LibraryPattern';
 import type { StudioSpec } from './types';
 import { zoneInUse } from './utils';
 
@@ -117,14 +118,14 @@ function ApparelPattern({ spec, selected, onSelect, onSliderChange }: Omit<Patte
       >
         <defs>
           <pattern id="patron-grid" width="0.2" height="0.2" patternUnits="userSpaceOnUse">
-            <path d="M0.2 0 L0 0 0 0.2" fill="none" stroke="#b4b4b4" strokeWidth={unit * 0.08} />
+            <path d="M0.2 0 L0 0 0 0.2" fill="none" stroke="#2c2f35" strokeWidth={unit * 0.08} />
           </pattern>
         </defs>
-        <rect x={minX} y={-maxY} width={width} height={height} fill="#cdcdcd" />
+        <rect x={minX} y={-maxY} width={width} height={height} fill="#1d1f23" />
         <rect x={minX} y={-maxY} width={width} height={height} fill="url(#patron-grid)" />
 
         {/* Silhouette du mannequin */}
-        <g fill="#b9b9b9" opacity="0.75" pointerEvents="none">
+        <g fill="#33363c" opacity="0.75" pointerEvents="none">
           <ellipse cx={layout.silhouette.head.cx} cy={-layout.silhouette.head.cy} rx={layout.silhouette.head.rx} ry={layout.silhouette.head.ry} />
           <path d={polyPath(layout.silhouette.neck)} />
           <path d={polyPath(layout.silhouette.torso)} />
@@ -166,7 +167,7 @@ function ApparelPattern({ spec, selected, onSelect, onSliderChange }: Omit<Patte
                   key={index}
                   d={polyPath(points)}
                   fill={hex}
-                  stroke={isSelected ? '#F5C542' : '#1f1f1f'}
+                  stroke={isSelected ? '#F5C542' : '#9a9da4'}
                   strokeWidth={unit * (isSelected ? 0.3 : 0.14)}
                   strokeLinejoin="round"
                 />
@@ -232,7 +233,7 @@ function ApparelPattern({ spec, selected, onSelect, onSliderChange }: Omit<Patte
               x={minX + unit * 0.5}
               y={-level.y - unit * 0.35}
               fontSize={unit * 1.25}
-              fill="#3d3b37"
+              fill="#cfccc5"
               stroke="#e6e3de"
               strokeWidth={unit * 0.35}
               paintOrder="stroke"
@@ -285,13 +286,13 @@ export default function PatternView({ type, spec, selected, onSelect, onSliderCh
   useEffect(() => setMounted(true), []);
 
   return (
-    <div className="pattern-box" style={{ flex: '0 0 44%', minWidth: 340, padding: 16, overflowY: 'auto', background: '#cdcdcd' }}>
-      <p className="eyebrow">Patron éclaté · sur le mannequin</p>
-      {type === 'apparel' ? (
+    <div className="pattern-box" style={{ flex: '0 0 44%', minWidth: 340, padding: 16, overflowY: 'auto', background: spec.model ? 'var(--bg)' : '#1d1f23' }}>
+      <p className="eyebrow">Pièces à plat</p>
+      {spec.model ? <LibraryPattern spec={spec} selected={selected} onSelect={onSelect} /> : type === 'apparel' ? (
         !mounted ? <div className="pattern-loading" /> : <ApparelPattern spec={spec} selected={selected} onSelect={onSelect} onSliderChange={onSliderChange} />
       ) : (
         <svg viewBox={PATTERN_VIEWBOX} role="img" aria-label="Patron à plat" style={{ width: '100%', height: 'auto' }}>
-          <rect x="0" y="0" width="520" height="600" fill="#cdcdcd" />
+          <rect x="0" y="0" width="520" height="600" fill="#1d1f23" />
           {PATTERNS.gear.map((piece, index) => {
             const zone = zones.find((item) => item.id === piece.zone);
             const isSelected = selected === piece.zone;
@@ -302,7 +303,7 @@ export default function PatternView({ type, spec, selected, onSelect, onSliderCh
                 onClick={() => onSelect(piece.zone)}
                 style={{ cursor: 'pointer' }}
                 fill={piece.kind === 'dash' ? 'none' : zone?.hex ?? '#888'}
-                stroke={piece.kind === 'dash' ? zone?.hex ?? '#888' : isSelected ? '#F5C542' : '#1f1f1f'}
+                stroke={piece.kind === 'dash' ? zone?.hex ?? '#888' : isSelected ? '#F5C542' : '#9a9da4'}
                 strokeWidth={piece.kind === 'dash' ? 2 : isSelected ? 3 : 1.4}
                 strokeDasharray={piece.kind === 'dash' ? '8 6' : undefined}
               />

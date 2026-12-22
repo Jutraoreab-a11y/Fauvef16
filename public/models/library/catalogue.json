@@ -1,0 +1,321 @@
+{
+  "categories": [
+    {
+      "id": "textile",
+      "label": "Vêtements",
+      "soon": [
+        "Débardeur",
+        "Veste coupe-vent"
+      ]
+    },
+    {
+      "id": "equipement",
+      "label": "Équipement et accessoires",
+      "soon": [
+        "Casque",
+        "Protège-tibias",
+        "Mitaines MMA",
+        "Sac de sport"
+      ]
+    }
+  ],
+  "pieces": [
+    {
+      "id": "tshirt-court",
+      "label": "T-shirt manches courtes",
+      "category": "textile",
+      "module": "haut",
+      "description": "Coupe droite, col rond.",
+      "zones": [
+        {
+          "id": "corps",
+          "label": "Corps",
+          "hex": "#e4e1da",
+          "material": "coton lourd"
+        },
+        {
+          "id": "manches",
+          "label": "Manches",
+          "hex": "#e4e1da",
+          "material": "coton lourd"
+        },
+        {
+          "id": "col",
+          "label": "Col",
+          "hex": "#e4e1da",
+          "material": "maille épaisse"
+        },
+        {
+          "id": "couture",
+          "label": "Coutures",
+          "hex": "#b8b4aa",
+          "material": "coton lourd"
+        }
+      ]
+    },
+    {
+      "id": "tshirt-long",
+      "label": "T-shirt manches longues",
+      "category": "textile",
+      "module": "haut",
+      "description": "Près du corps, col rond.",
+      "zones": [
+        {
+          "id": "corps",
+          "label": "Corps",
+          "hex": "#22252b",
+          "material": "coton lourd"
+        },
+        {
+          "id": "manches",
+          "label": "Manches",
+          "hex": "#22252b",
+          "material": "coton lourd"
+        },
+        {
+          "id": "col",
+          "label": "Col",
+          "hex": "#22252b",
+          "material": "maille épaisse"
+        },
+        {
+          "id": "couture",
+          "label": "Coutures",
+          "hex": "#1b1c20",
+          "material": "coton lourd"
+        }
+      ]
+    },
+    {
+      "id": "sweat-capuche",
+      "label": "Sweat à capuche",
+      "category": "textile",
+      "module": "haut",
+      "description": "Coupe large, poche kangourou.",
+      "zones": [
+        {
+          "id": "corps",
+          "label": "Corps",
+          "hex": "#6f747d",
+          "material": "molleton"
+        },
+        {
+          "id": "manches",
+          "label": "Manches",
+          "hex": "#6f747d",
+          "material": "molleton"
+        },
+        {
+          "id": "col",
+          "label": "Capuche",
+          "hex": "#6f747d",
+          "material": "molleton"
+        },
+        {
+          "id": "poches",
+          "label": "Poche kangourou",
+          "hex": "#6f747d",
+          "material": "molleton"
+        },
+        {
+          "id": "bords",
+          "label": "Poignets et bas",
+          "hex": "#5f646d",
+          "material": "maille épaisse"
+        },
+        {
+          "id": "cordon",
+          "label": "Cordons",
+          "hex": "#e4e1da",
+          "material": "coton lourd"
+        },
+        {
+          "id": "couture",
+          "label": "Coutures",
+          "hex": "#4f535b",
+          "material": "coton lourd"
+        }
+      ]
+    },
+    {
+      "id": "bomber",
+      "label": "Bomber zippé",
+      "category": "textile",
+      "module": "haut",
+      "description": "Nylon, zip et bords élastiques.",
+      "zones": [
+        {
+          "id": "corps",
+          "label": "Corps",
+          "hex": "#2c3a33",
+          "material": "microfibre haute densité"
+        },
+        {
+          "id": "manches",
+          "label": "Manches",
+          "hex": "#2c3a33",
+          "material": "microfibre haute densité"
+        },
+        {
+          "id": "col",
+          "label": "Col",
+          "hex": "#22252b",
+          "material": "maille épaisse"
+        },
+        {
+          "id": "bords",
+          "label": "Poignets et bas",
+          "hex": "#22252b",
+          "material": "maille épaisse"
+        },
+        {
+          "id": "poches",
+          "label": "Poches",
+          "hex": "#2c3a33",
+          "material": "microfibre haute densité"
+        },
+        {
+          "id": "zip",
+          "label": "Zip",
+          "hex": "#9AA3AD",
+          "material": "métal"
+        },
+        {
+          "id": "couture",
+          "label": "Coutures",
+          "hex": "#1d2722",
+          "material": "coton lourd"
+        }
+      ]
+    },
+    {
+      "id": "short-combat",
+      "label": "Short de sport",
+      "category": "textile",
+      "module": "bas",
+      "description": "Large, bandes sur les côtés.",
+      "zones": [
+        {
+          "id": "corps",
+          "label": "Jambes",
+          "hex": "#15171A",
+          "material": "microfibre haute densité"
+        },
+        {
+          "id": "bandes",
+          "label": "Bandes de côté",
+          "hex": "#e4e1da",
+          "material": "microfibre haute densité"
+        },
+        {
+          "id": "ceinture",
+          "label": "Ceinture",
+          "hex": "#15171A",
+          "material": "maille épaisse"
+        },
+        {
+          "id": "cordon",
+          "label": "Cordons",
+          "hex": "#e4e1da",
+          "material": "coton lourd"
+        },
+        {
+          "id": "couture",
+          "label": "Coutures",
+          "hex": "#1b1c20",
+          "material": "coton lourd"
+        }
+      ]
+    },
+    {
+      "id": "jogging",
+      "label": "Jogging",
+      "category": "textile",
+      "module": "bas",
+      "description": "Resserré aux chevilles.",
+      "zones": [
+        {
+          "id": "corps",
+          "label": "Jambes",
+          "hex": "#6f747d",
+          "material": "molleton"
+        },
+        {
+          "id": "ceinture",
+          "label": "Ceinture",
+          "hex": "#5f646d",
+          "material": "maille épaisse"
+        },
+        {
+          "id": "bords",
+          "label": "Bas de jambe",
+          "hex": "#5f646d",
+          "material": "maille épaisse"
+        },
+        {
+          "id": "poches",
+          "label": "Poches",
+          "hex": "#6f747d",
+          "material": "molleton"
+        },
+        {
+          "id": "cordon",
+          "label": "Cordons",
+          "hex": "#e4e1da",
+          "material": "coton lourd"
+        },
+        {
+          "id": "couture",
+          "label": "Coutures",
+          "hex": "#4f535b",
+          "material": "coton lourd"
+        }
+      ]
+    },
+    {
+      "id": "gant-boxe",
+      "label": "Gant de boxe",
+      "category": "equipement",
+      "module": "gant",
+      "description": "14 oz, fermeture à scratch.",
+      "zones": [
+        {
+          "id": "coque",
+          "label": "Corps du gant",
+          "hex": "#15171A",
+          "material": "cuir brillant"
+        },
+        {
+          "id": "pouce",
+          "label": "Pouce",
+          "hex": "#15171A",
+          "material": "cuir brillant"
+        },
+        {
+          "id": "paume",
+          "label": "Paume",
+          "hex": "#2A2D33",
+          "material": "microfibre haute densité"
+        },
+        {
+          "id": "manchette",
+          "label": "Poignet",
+          "hex": "#EDEBE6",
+          "material": "cuir mat"
+        },
+        {
+          "id": "scratch",
+          "label": "Bande de fermeture",
+          "hex": "#15171A",
+          "material": "microfibre haute densité"
+        },
+        {
+          "id": "couture",
+          "label": "Coutures",
+          "hex": "#8c8a85",
+          "material": "coton lourd"
+        }
+      ]
+    }
+  ]
+}

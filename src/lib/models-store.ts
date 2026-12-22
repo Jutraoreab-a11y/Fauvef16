@@ -2,7 +2,7 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { ProductType } from '@/types/famal-spec';
-import type { StudioAssetKind, StudioSpec } from '@/components/studio/types';
+import type { StudioAssetKind, StudioSpec, StudioVersion } from '@/components/studio/types';
 
 /**
  * Bibliothèque des modèles enregistrés.
@@ -39,6 +39,8 @@ export interface SavedModel {
   spec: StudioSpec;
   assets: SavedAsset[];
   history: HistoryEntry[];
+  /** Versions successives (absent des modèles enregistrés avant cette fonction). */
+  versions?: StudioVersion[];
   thumbnail: string | null;
   createdAt: string;
   updatedAt: string;
@@ -144,6 +146,7 @@ interface ProjectRow {
     spec?: StudioSpec;
     assets?: SavedAsset[];
     history?: HistoryEntry[];
+    versions?: StudioVersion[];
     thumbnail?: string | null;
   };
   created_at: string;
@@ -159,6 +162,7 @@ const fromRow = (row: ProjectRow): SavedModel => ({
   spec: row.product_spec_json.spec ?? { zones: [], sliders: [] },
   assets: row.product_spec_json.assets ?? [],
   history: row.product_spec_json.history ?? [],
+  versions: row.product_spec_json.versions ?? [],
   thumbnail: row.product_spec_json.thumbnail ?? null,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
@@ -213,6 +217,7 @@ class SupabaseModelStore implements ModelStore {
         spec: draft.spec,
         assets: draft.assets,
         history: draft.history,
+        versions: draft.versions ?? [],
         thumbnail: draft.thumbnail,
       },
     };

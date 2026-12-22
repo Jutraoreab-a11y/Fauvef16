@@ -6,6 +6,11 @@ import type { WebGLRenderer } from 'three';
 import type { HexColor, ProductType } from '@/types/famal-spec';
 import { AssistantPanel, LeftPanel } from './StudioPanels';
 import { ModelsDrawer } from './ModelsDrawer';
+import { LibraryDrawer } from './LibraryDrawer';
+import { FABRIC_MIME, FABRICS, QuickBar, type Fabric } from './QuickBar';
+import { VersionsPanel } from './VersionsPanel';
+import { addVersion, describeChange, versionTitle } from './versions';
+import { loadCatalogue, productTypeOf, specFromPiece, type LibraryPiece } from './library';
 import { modelStore, type HistoryEntry, type ModelDraft, type SavedAsset } from '@/lib/models-store';
 import {
   CLOSURE_FINISHES,
@@ -20,7 +25,7 @@ import {
   type GarmentOptions,
 } from './garment-options';
 import { ASSET_SLOTS, BASES, MATERIALS } from './data';
-import { applyFinish, applyGarmentPreset, clamp, colorShares, createInitialSpec, parseCommand, parseGarmentCommand, specsTableRows, tonalSeam, zoneInUse } from './utils';
+import { applyFinish, applyGarmentPreset, clamp, colorShares, createInitialSpec, parseCommand, parseGarmentCommand, removePlainBackground, tonalSeam, zoneInUse } from './utils';
 import { garmentEntry, garmentKindOf, garmentName } from './catalogue';
 import type {
   ChatMessage,
@@ -28,6 +33,8 @@ import type {
   StudioAsset,
   StudioAssetKind,
   StudioSpec,
+  StudioVersion,
+  TechInfo,
 } from './types';
 
 const StudioCanvas = dynamic(() => import('./StudioCanvas'), {
@@ -39,6 +46,11 @@ const StudioCanvas = dynamic(() => import('./StudioCanvas'), {
 const PatternView = dynamic(() => import('./PatternView'), {
   ssr: false,
   loading: () => <div className="pattern-box" aria-label="Chargement du patron" />,
+});
+
+const TechPack = dynamic(() => import('./TechPack').then((module) => module.TechPack), {
+  ssr: false,
+  loading: () => <div className="tech"><p className="muted">Ouverture de la fiche…</p></div>,
 });
 
 const ACCEPTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -60,7 +72,7 @@ function download(blob: Blob, name: string) {
 
 const INITIAL_MESSAGE: ChatMessage = {
   role: 'system',
-  text: 'Copilote prêt. Décrivez un ajustement en français : le patch est appliqué à la scène.',
+  text: 'Dites ce que vous voulez changer, avec vos mots. Par exemple : « les manches en noir ».',
 };
 
 function defaultModelName(garment: string): string {
@@ -77,7 +89,7 @@ function imageToDataUrl(source: CanvasImageSource, width: number, height: number
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Impossible de préparer l’image pour la sauvegarde.');
   if (mime === 'image/jpeg') {
-    context.fillStyle = '#F4F1EC';
+    context.fillStyle = '#0C0C0D';
     context.fillRect(0, 0, canvas.width, canvas.height);
   }
   context.drawImage(source, 0, 0, canvas.width, canvas.height);
@@ -98,7 +110,7 @@ function messagesFromHistory(history: HistoryEntry[]): ChatMessage[] {
     INITIAL_MESSAGE,
     ...history.flatMap((entry): ChatMessage[] => [
       { role: 'user', text: entry.text },
-      { role: 'assistant', text: `Patch appliqué à la scène :\n${entry.lines.map((line) => `- ${line}`).join('\n')}` },
+      { role: 'assistant', text: `C’est fait :\n${entry.lines.map((line) => `- ${line}`).join('\n')}` },
     ]),
   ];
 }
@@ -118,10 +130,16 @@ export default function Studio() {
   const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<'face' | 'dos' | 'g34' | 'd34' | 'detail'>('face');
   const [context, setContext] = useState<'isolated' | 'mannequin'>('isolated');
-  const [lightTheme, setLightTheme] = useState(true);
   const [advanced, setAdvanced] = useState(false);
   const [compare, setCompare] = useState(false);
-  const [realistic, setRealistic] = useState(false);
+  const [realistic, setRealistic] = useState(true);
+  const [mode, setMode] = useState<'3d' | 'croquis' | 'fiche'>('3d');
+  const [turntable, setTurntable] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [brush, setBrush] = useState<Fabric | null>(null);
+  const [versions, setVersions] = useState<StudioVersion[]>([]);
+  const [rightTab, setRightTab] = useState<'assistant' | 'versions'>('assistant');
+  const pickZone = useRef<((clientX: number, clientY: number) => string | null) | null>(null);
   const [showPattern, setShowPattern] = useState(true);
   const [project, setProject] = useState('Collection Hiver');
   const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -162,7 +180,7 @@ export default function Studio() {
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
-  const showToast = (message: string) => setToastMessage(message);
+  const showToast = useCallback((message: string) => setToastMessage(message), []);
 
   const revokeObjectUrl = (url: string) => {
     URL.revokeObjectURL(url);
@@ -221,33 +239,51 @@ export default function Studio() {
     nextType === 'apparel' ? applyGarmentPreset(createInitialSpec('apparel'), kind) : createInitialSpec(nextType)
   );
 
-  const handleTypeChange = (nextType: ProductType) => {
-    if (type === nextType) return;
-    setType(nextType);
-    setSpec(startingSpec(nextType, nextType === 'apparel' ? 'gilet_zippe' : 'gant_boxe'));
-    setSelected(null);
-  };
-
   /** Choix dans la liste « Vêtement » : applique col, fermeture, poches et proportions de ce vêtement. */
   const handleGarmentSelect = (kind: string) => {
     const entry = garmentEntry(kind);
     if (!entry?.base) return;
-    if (entry.base !== type) {
+    if (entry.base !== type || spec.model) {
       setType(entry.base);
       setSpec(startingSpec(entry.base, kind));
     } else if (entry.base === 'apparel') {
       setSpec((current) => applyGarmentPreset(current, kind));
     }
     setSelected(null);
+    setLibraryOpen(false);
     if (!modelIdRef.current) setModelName(defaultModelName(entry.label));
     showToast(`${entry.label} : 3D et patron mis à jour`);
+  };
+
+  /** Un clic dans la bibliothèque : la pièce se charge et devient modifiable tout de suite. */
+  const handlePiecePick = (piece: LibraryPiece) => {
+    // Changer de produit commence un nouveau modèle : l'ancien, déjà enregistré, n'est pas écrasé.
+    if (modelIdRef.current) {
+      saveModel(false);
+      const pending = saveQueue.current;
+      saveQueue.current = pending.then(() => { modelIdRef.current = null; setModelId(null); });
+      setHistory([]);
+      setMessages([INITIAL_MESSAGE]);
+      setAssets([]);
+    }
+    const next = specFromPiece(piece);
+    lastVersion.current = null;
+    setVersions([]);
+    setType(productTypeOf(piece.module));
+    setSpec(next);
+    setModelName(defaultModelName(piece.label));
+    setSelected(null);
+    setLibraryOpen(false);
+    showToast(`${piece.label} : prêt à modifier`);
   };
 
   const handleAnalyze = async (source?: HTMLImageElement) => {
     const sourceImage = source ?? image;
     setAnalyzing(true);
     // On repart du vêtement choisi (gilet, sweat…) et on n'y applique que les couleurs de la photo.
-    const nextSpec = startingSpec(type, garmentKindOf(spec, type));
+    const nextSpec: StudioSpec = spec.model
+      ? { ...spec, zones: spec.zones.map((zone) => ({ ...zone })) }
+      : startingSpec(type, garmentKindOf(spec, type));
     setSpec(nextSpec);
     setSelected(null);
     setPipeline({ first: 'waiting', second: 'waiting', third: 'waiting' });
@@ -264,7 +300,7 @@ export default function Studio() {
         const [main, secondary] = colorShares(sourceImage);
         // Une 2e couleur ne compte que si elle couvre une vraie part du produit (pas un logo ou la peau).
         const strongSecondary = secondary && main && secondary.share >= main.share * 0.35 ? secondary : null;
-        const mainZones = type === 'apparel' ? ['corps', 'manches', 'col', 'poches'] : ['coque'];
+        const mainZones = type === 'apparel' ? ['corps', 'manches', 'col', 'poches'] : ['coque', 'pouce'];
         const accentZone = type === 'apparel' ? 'bords' : 'manchette';
         log.push(`Vêtement : ${garmentName(nextSpec, type)} (choisi dans la liste).`);
         if (main) {
@@ -288,14 +324,14 @@ export default function Studio() {
         log.push('Aucune image importée : base 3D par défaut utilisée.');
       }
 
-      log.push('Éclatement simulé localement : Claude Vision le remplacera en Phase 2.');
+      log.push('Seules les couleurs sont lues sur la photo. La forme vient du modèle choisi.');
       setPipeline((current) => ({ ...current, second: 'done', third: 'running' }));
       await pause(500);
       // Nouvel objet : sinon React (et la sauvegarde auto) ne voit pas les couleurs détectées.
       setSpec({ ...nextSpec, zones: nextSpec.zones.map((zone) => ({ ...zone })) });
       setPipeline((current) => ({ ...current, third: 'done' }));
       setAnalysisLog(log);
-      showToast('Pipeline terminé');
+      showToast('Couleurs de la photo appliquées');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'L’analyse du produit a échoué.');
       throw error;
@@ -308,8 +344,8 @@ export default function Studio() {
   // Bibliothèque de modèles : enregistrement, sauvegarde auto, reprise
   // -------------------------------------------------------------------------
 
-  const latest = useRef({ type, spec, assets, history, modelName, project });
-  latest.current = { type, spec, assets, history, modelName, project };
+  const latest = useRef({ type, spec, assets, history, versions, modelName, project });
+  latest.current = { type, spec, assets, history, versions, modelName, project };
 
   const buildDraft = (): ModelDraft => {
     const current = latest.current;
@@ -334,6 +370,7 @@ export default function Studio() {
       spec: current.spec,
       assets: savedAssets,
       history: current.history,
+      versions: current.versions,
       thumbnail: canvas ? imageToDataUrl(canvas, canvas.width, canvas.height, 220, 'image/jpeg') : null,
     };
   };
@@ -369,15 +406,62 @@ export default function Studio() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spec, assets, history, modelName, project, type]);
 
+  // Versions : une étape est gardée 0,9 s après chaque changement visible.
+  const lastVersion = useRef<StudioSpec | null>(null);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const before = lastVersion.current;
+      const lines = before ? describeChange(before, spec) : [];
+      if (before && lines.length === 0) return;
+      lastVersion.current = spec;
+      const canvas = renderer.current?.domElement;
+      const version: StudioVersion = {
+        id: createId(),
+        at: new Date().toISOString(),
+        label: before ? versionTitle(lines) : `Départ : ${garmentName(spec, type)}`,
+        type,
+        spec,
+        thumbnail: canvas && canvas.width > 0 ? imageToDataUrl(canvas, canvas.width, canvas.height, 180, 'image/jpeg') : null,
+      };
+      setVersions((current) => addVersion(current, version));
+    }, lastVersion.current ? 900 : 2200);
+    return () => window.clearTimeout(timer);
+  }, [spec, type]);
+
+  const handleVersionRestore = (version: StudioVersion) => {
+    setType(version.type);
+    setSpec(version.spec);
+    setSelected(null);
+    showToast('Version précédente reprise. Les autres restent dans la liste.');
+  };
+
+  const handleVersionDuplicate = (version: StudioVersion) => {
+    const name = `${latest.current.modelName} (variante)`;
+    saveQueue.current = saveQueue.current.then(() => {
+      modelIdRef.current = null;
+      setModelId(null);
+      lastVersion.current = version.spec;
+      setVersions([version]);
+      setModelName(name);
+      setType(version.type);
+      setSpec({ ...version.spec });
+      setSelected(null);
+    });
+    showToast('Variante créée : l’original n’est pas modifié');
+  };
+
   const resetToNewModel = (nextType: ProductType) => {
     skipAutosave.current = true;
     modelIdRef.current = null;
     setModelId(null);
     // Un nouveau modèle garde le vêtement choisi (un nouveau sweat reste un sweat).
     const kind = garmentKindOf(latest.current.spec, nextType);
-    setModelName(defaultModelName(garmentEntry(kind)?.label ?? BASES[nextType].name));
+    const kept = latest.current.spec.model ? latest.current.spec : null;
+    setModelName(defaultModelName(kept?.model?.label ?? garmentEntry(kind)?.label ?? BASES[nextType].name));
     setType(nextType);
-    setSpec(startingSpec(nextType, kind));
+    setSpec(kept ? { ...kept, tech: undefined } : startingSpec(nextType, kind));
+    lastVersion.current = null;
+    setVersions([]);
     setAssets([]);
     setHistory([]);
     setMessages([INITIAL_MESSAGE]);
@@ -432,10 +516,12 @@ export default function Studio() {
       setModelName(model.name);
       setProject(model.collection);
       setType(model.productType);
-      setSpec({
-        ...createInitialSpec(model.productType),
-        ...model.spec,
-      });
+      const opened: StudioSpec = model.spec.model
+        ? model.spec
+        : { ...createInitialSpec(model.productType), ...model.spec };
+      lastVersion.current = model.versions?.length ? opened : null;
+      setVersions(model.versions ?? []);
+      setSpec(opened);
       setAssets(restoredAssets);
       setHistory(model.history);
       setMessages(messagesFromHistory(model.history));
@@ -507,24 +593,60 @@ export default function Studio() {
     setAssets((current) => current.map((asset) => asset.id === id ? { ...asset, [key]: value } : asset));
   };
 
-  const handleAssistantSubmit = (text: string) => {
+  const applyFabric = (id: string, fabric: Fabric) => {
+    handleColorChange(id, fabric.hex);
+    handleMaterialChange(id, fabric.material);
+    setSelected(id);
+    showToast(`${fabric.label} posé sur ${spec.zones.find((zone) => zone.id === id)?.label.toLowerCase() ?? 'la pièce'}`);
+  };
+
+  const handleCanvasSelect = (id: string | null) => {
+    if (brush && id) applyFabric(id, brush);
+    else setSelected(id);
+  };
+
+  const handleRemoveBackground = () => {
+    if (!image) {
+      showToast('Importez d’abord une photo à l’étape 1.');
+      return;
+    }
+    const cleaned = removePlainBackground(image);
+    if (!cleaned) {
+      showToast('Fond trop chargé pour être retiré. Prenez la photo sur un fond uni.');
+      return;
+    }
+    void loadImage(cleaned).then((next) => {
+      setImage(next);
+      setImageUrl(cleaned);
+      setCompare(true);
+      showToast('Fond retiré de la photo');
+    });
+  };
+
+  const handleTechChange = (tech: TechInfo) => setSpec((current) => ({ ...current, tech }));
+
+  const handleAssistantSubmit = (text: string, focus: string | null = selected) => {
     setMessages((current) => [...current, { role: 'user', text }]);
     const patches = [
-      ...parseCommand(text, type, spec.zones),
-      ...(type === 'apparel' ? parseGarmentCommand(text) : []),
+      ...parseCommand(text, type, spec.zones, focus).map((patch) => (
+        // Les modèles de la bibliothèque appellent « ampleur » ce que les anciennes bases appellent « boxy ».
+        spec.model && patch.op === 'slider' && patch.id === 'boxy' ? { ...patch, id: 'ampleur' } : patch
+      )),
+      ...(type === 'apparel' && !spec.model ? parseGarmentCommand(text) : []),
     ];
     if (patches.length === 0) {
       setMessages((current) => [
         ...current,
         {
           role: 'assistant',
-          text: 'Je n’ai pas reconnu de modification. Essayez par exemple : « passe la coque en noir mat » ou « rends la coupe plus boxy ».',
+          text: 'Je n’ai pas compris ce qu’il faut changer. Nommez une partie et une couleur ou un tissu, par exemple : « les manches en rouge » ou « le col en coton ».',
         },
       ]);
       return;
     }
 
     const nextSpec: StudioSpec = {
+      ...spec,
       zones: spec.zones.map((zone) => ({ ...zone })),
       sliders: spec.sliders.map((slider) => ({ ...slider })),
       garment: spec.garment
@@ -616,7 +738,7 @@ export default function Studio() {
           y,
           size: 0.14,
         });
-        lines.push(`Patch ajouté sur ${zone?.label ?? patch.zone}`);
+        lines.push(`Écusson ajouté sur ${zone?.label ?? patch.zone}`);
       }
     });
 
@@ -631,7 +753,7 @@ export default function Studio() {
       ...current,
       {
         role: 'assistant',
-        text: `Patch appliqué à la scène :\n${lines.map((line) => `- ${line}`).join('\n')}`,
+        text: `C’est fait :\n${lines.map((line) => `- ${line}`).join('\n')}`,
         pre: JSON.stringify({ patches }, null, 2),
       },
     ]);
@@ -639,53 +761,64 @@ export default function Studio() {
     setHistory((current) => [...current, { at: new Date().toISOString(), text, lines }]);
   };
 
-  const handleExport = () => {
-    const base = BASES[type];
-    const pack = {
-      project,
-      product_type: type,
-      category: base.name,
-      generated_at: new Date().toISOString(),
-      zones: spec.zones.map(({ id, label, hex, material }) => ({ id, label, hex, material })),
-      sliders: spec.sliders.map(({ id, label, value }) => ({ id, label, value })),
-      garment: spec.garment ?? null,
-      assets: assets.map((asset) => ({
-        asset_type: asset.kind,
-        name: asset.name,
-        placement: { x: asset.x, y: asset.y, size: asset.size },
-      })),
-      specs_table: specsTableRows(base.specsTable),
-    };
-    download(
-      new Blob([JSON.stringify(pack, null, 2)], { type: 'application/json' }),
-      `techpack-${type}.json`,
-    );
-
-    const activeRenderer = renderer.current;
-    if (!activeRenderer) {
-      showToast('Fiche JSON exportée, mais le rendu 3D n’est pas encore prêt pour l’image PNG.');
-      return;
+  const [exporting, setExporting] = useState(false);
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const [{ buildPack }, { defaultTech }] = await Promise.all([import('./export-pack'), import('./TechPack')]);
+      const canvas = renderer.current?.domElement ?? null;
+      const picture = canvas ? await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png')) : null;
+      const pack = await buildPack({
+        type,
+        spec,
+        name: modelName,
+        category: garmentName(spec, type),
+        collection: project,
+        tech: defaultTech(spec, project),
+        assets,
+        view: picture,
+      });
+      const slug = modelName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
+      download(pack, `dossier-${slug || 'produit'}.zip`);
+      showToast('Dossier pour l’usine téléchargé');
+    } catch {
+      showToast('Le dossier n’a pas pu être créé. Rechargez la page et réessayez.');
+    } finally {
+      setExporting(false);
     }
-
-    activeRenderer.domElement.toBlob((blob) => {
-      if (!blob) {
-        showToast('La fiche JSON a été exportée, mais la capture PNG a échoué.');
-        return;
-      }
-      download(blob, `techpack-${type}-vue.png`);
-      showToast('Dossier exporté (JSON et PNG). Le PDF multi-pages et le ZIP sont prévus en Phase 4.');
-    }, 'image/png');
   };
 
+  // Première ouverture : une vraie pièce de la bibliothèque, pas l'ancienne base calculée.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('modele') ?? 'sweat-capuche';
+    let active = true;
+    loadCatalogue()
+      .then(({ pieces }) => {
+        const piece = pieces.find((item) => item.id === wanted) ?? pieces[0];
+        if (!active || !piece || modelIdRef.current) return;
+        skipAutosave.current = true;
+        lastVersion.current = null;
+        setVersions([]);
+        setType(productTypeOf(piece.module));
+        setSpec(specFromPiece(piece));
+        setModelName(defaultModelName(piece.label));
+      })
+      .catch(() => { /* la base calculée reste affichée */ });
+    return () => { active = false; };
+  }, []);
+
+  const closeLibrary = useCallback(() => setLibraryOpen(false), []);
+  const selectedZone = spec.zones.find((zone) => zone.id === selected) ?? null;
+
   const status = `${garmentName(spec, type)} · Vue ${
-    view === 'g34' ? '3/4 Gauche' : view === 'd34' ? '3/4 Droit' : view === 'dos' ? 'Dos' : view === 'detail' ? 'Détail' : 'Face'
-  } · ${context === 'isolated' ? 'Isolé' : 'Avec mannequin'} · ${spec.zones.filter((zone) => zoneInUse(spec, zone.id)).length} zones`;
+    view === 'g34' ? 'côté gauche' : view === 'd34' ? 'côté droit' : view === 'dos' ? 'dos' : view === 'detail' ? 'de près' : 'face'
+  } · ${context === 'isolated' ? 'Produit seul' : 'Porté'} · ${spec.zones.filter((zone) => zoneInUse(spec, zone.id)).length} parties`;
 
   return (
-    <div className={`app${lightTheme ? ' light' : ''}${advanced ? ' adv' : ''}${compare ? ' compare' : ''}`}>
+    <div className={`app${advanced ? ' adv' : ''}${compare ? ' compare' : ''}`}>
       <header className="topbar">
         <div className="brand">
-          <span className="wordmark">FauveF16</span>
+          <a className="wordmark" href="/accueil">FauveF16</a>
           <span className="sep" />
           <select
             className="select-quiet"
@@ -724,26 +857,18 @@ export default function Studio() {
           <button
             className="btn-text"
             type="button"
-            aria-pressed={lightTheme}
-            onClick={() => setLightTheme((current) => !current)}
-          >
-            {lightTheme ? 'Thème sombre' : 'Thème clair'}
-          </button>
-          <button
-            className="btn-text"
-            type="button"
             aria-pressed={advanced}
             onClick={() => setAdvanced((current) => !current)}
           >
-            Réglages avancés
+            Codes couleur
           </button>
           <button
             className="btn ghost"
             type="button"
-            title="Nouveau modèle : importez une photo, l’éclatement crée la 3D et le patron"
-            onClick={handleNewModel}
+            title="Choisir un vêtement ou un équipement"
+            onClick={() => setLibraryOpen(true)}
           >
-            + Nouveau modèle
+            Choisir un modèle
           </button>
           <input
             ref={newModelInput}
@@ -758,8 +883,8 @@ export default function Studio() {
           <button className="btn ghost" type="button" title="Enregistrer le modèle" onClick={() => saveModel(true)}>
             Enregistrer
           </button>
-          <button className="btn primary" type="button" onClick={handleExport}>
-            Exporter le dossier fournisseur
+          <button className="btn primary" type="button" disabled={exporting} onClick={() => { void handleExport(); }}>
+            {exporting ? 'Préparation…' : 'Dossier pour l’usine'}
           </button>
         </div>
       </header>
@@ -775,9 +900,14 @@ export default function Studio() {
           analyzing={analyzing}
           pipeline={[pipeline.first, pipeline.second, pipeline.third]}
           analysisLog={analysisLog}
+          brush={brush}
+          onOpenLibrary={() => setLibraryOpen(true)}
+          onNewFromPhoto={handleNewModel}
+          onFabricPick={(fabric) => { if (selected) applyFabric(selected, fabric); }}
+          onBrush={setBrush}
+          onRemoveBackground={handleRemoveBackground}
           onImageFile={handleImageFile}
           onLogoFile={handleLogoFile}
-          onTypeChange={handleTypeChange}
           onGarmentSelect={handleGarmentSelect}
           onAnalyze={() => { void handleAnalyze(); }}
           onSelectZone={setSelected}
@@ -792,13 +922,23 @@ export default function Studio() {
 
         <section className="stage">
           <div className="toolbar">
+            <div className="seg" role="group" aria-label="Ce que je regarde">
+              {([
+                ['3d', 'Produit'],
+                ['croquis', 'Croquis'],
+                ['fiche', 'Fiche pour l’usine'],
+              ] as const).map(([id, label]) => (
+                <button type="button" key={id} className={mode === id ? 'active' : ''} aria-pressed={mode === id} onClick={() => setMode(id)}>{label}</button>
+              ))}
+            </div>
+            {mode === '3d' && (<>
             <div className="seg" id="viewSeg">
               {([
                 ['face', 'Face'],
                 ['dos', 'Dos'],
                 ['g34', 'Côté gauche'],
                 ['d34', 'Côté droit'],
-                ['detail', 'Détail'],
+                ['detail', 'De près'],
               ] as const).map(([id, label]) => (
                 <button
                   type="button"
@@ -811,10 +951,10 @@ export default function Studio() {
                 </button>
               ))}
             </div>
-            <div className="seg" id="ctxSeg">
+            {spec.model?.module !== 'gant' && <div className="seg" id="ctxSeg">
               {([
                 ['isolated', 'Produit seul'],
-                ['mannequin', 'Sur mannequin'],
+                ['mannequin', 'Porté'],
               ] as const).map(([id, label]) => (
                 <button
                   type="button"
@@ -826,7 +966,7 @@ export default function Studio() {
                   {label}
                 </button>
               ))}
-            </div>
+            </div>}
             <button
               className="btn ghost"
               type="button"
@@ -835,25 +975,32 @@ export default function Studio() {
             >
               Comparer avec la photo
             </button>
-            <button
-              className={realistic ? 'btn primary' : 'btn ghost'}
-              type="button"
-              aria-pressed={realistic}
-              onClick={() => setRealistic((current) => !current)}
-            >
-              {realistic ? 'Quitter la vue réelle' : 'Vue réelle'}
+            <button className={turntable ? 'btn primary' : 'btn ghost'} type="button" aria-pressed={turntable} onClick={() => setTurntable((current) => !current)}>
+              {turntable ? 'Arrêter' : 'Tourner à 360°'}
             </button>
             <button
-              className={showPattern ? 'btn primary' : 'btn ghost'}
+              className={showPattern && !compare ? 'btn primary' : 'btn ghost'}
               type="button"
-              aria-pressed={showPattern}
+              aria-pressed={showPattern && !compare}
               onClick={() => setShowPattern((current) => !current)}
             >
-              {showPattern ? 'Masquer le patron' : 'Vue patron'}
+              {showPattern && !compare ? 'Cacher les pièces à plat' : 'Pièces à plat'}
             </button>
+            </>)}
           </div>
-          <div className="canvas-wrap">
-            <div className="viewer-box">
+          <div className={`canvas-wrap${mode === '3d' ? '' : ' covered'}`}>
+            <div
+              className={`viewer-box${brush ? ' brushing' : ''}`}
+              onDragOver={(event) => { if (event.dataTransfer.types.includes(FABRIC_MIME)) event.preventDefault(); }}
+              onDrop={(event) => {
+                const fabric = FABRICS.find((item) => item.id === event.dataTransfer.getData(FABRIC_MIME));
+                if (!fabric) return;
+                event.preventDefault();
+                const zone = pickZone.current?.(event.clientX, event.clientY);
+                if (zone) applyFabric(zone, fabric);
+                else showToast('Déposez le tissu sur le produit.');
+              }}
+            >
               <StudioCanvas
                 type={type}
                 spec={spec}
@@ -861,13 +1008,25 @@ export default function Studio() {
                 selected={selected}
                 view={view}
                 context={context}
-                lightTheme={lightTheme}
+                lightTheme={false}
                 realistic={realistic}
-                onSelect={setSelected}
+                turntable={turntable}
+                pickZone={pickZone}
+                onError={showToast}
+                onSelect={handleCanvasSelect}
                 onRendererReady={(value) => { renderer.current = value; }}
               />
+              {selectedZone && !brush && (
+                <QuickBar
+                  key={selectedZone.id}
+                  zone={selectedZone}
+                  onColor={(hex) => handleColorChange(selectedZone.id, hex)}
+                  onCommand={(text) => handleAssistantSubmit(text, selectedZone.id)}
+                  onClose={() => setSelected(null)}
+                />
+              )}
             </div>
-            {showPattern && (
+            {showPattern && !compare && (
               <PatternView
                 type={type}
                 spec={spec}
@@ -885,14 +1044,43 @@ export default function Studio() {
               </div>
             </div>
           </div>
+          {mode !== '3d' && (
+            <TechPack
+              mode={mode}
+              type={type}
+              spec={spec}
+              name={modelName}
+              category={garmentName(spec, type)}
+              collection={project}
+              selected={selected}
+              onSelect={setSelected}
+              onInfoChange={handleTechChange}
+              onExport={() => { void handleExport(); }}
+            />
+          )}
           <div className="statusbar">
             <span>{status}</span>
-            <span className="muted">Glisser pour tourner · molette pour zoomer · cliquer une zone pour la sélectionner</span>
+            {mode === '3d' && <span className="muted">Glisser pour tourner · molette pour zoomer · cliquer une partie pour la modifier</span>}
           </div>
         </section>
 
-        <AssistantPanel type={type} messages={messages} onSubmit={handleAssistantSubmit} />
+        <aside className="panel right copilot">
+          <div className="seg side-tabs" role="group" aria-label="Panneau de droite">
+            <button type="button" className={rightTab === 'assistant' ? 'active' : ''} aria-pressed={rightTab === 'assistant'} onClick={() => setRightTab('assistant')}>Demander</button>
+            <button type="button" className={rightTab === 'versions' ? 'active' : ''} aria-pressed={rightTab === 'versions'} onClick={() => setRightTab('versions')}>Versions ({versions.length})</button>
+          </div>
+          {rightTab === 'assistant'
+            ? <AssistantPanel type={type} fromLibrary={Boolean(spec.model)} hasCollar={type === 'gear' || spec.zones.some((zone) => zone.id === 'col')} messages={messages} onSubmit={(text) => handleAssistantSubmit(text)} />
+            : <VersionsPanel versions={versions} current={spec} onRestore={handleVersionRestore} onDuplicate={handleVersionDuplicate} />}
+        </aside>
       </main>
+      <LibraryDrawer
+        open={libraryOpen}
+        currentPiece={spec.model?.pieceId ?? null}
+        onClose={closeLibrary}
+        onPick={handlePiecePick}
+        onReferenceImage={handleImageFile}
+      />
       <ModelsDrawer
         open={drawerOpen}
         currentId={modelId}

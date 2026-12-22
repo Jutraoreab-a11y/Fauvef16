@@ -104,13 +104,15 @@ export function parseCommand(
   text: string,
   type: ProductType,
   zones: StudioZone[],
+  /** Zone déjà sélectionnée : « en rouge » suffit alors. */
+  focus: string | null = null,
 ): CommandPatch[] {
   const validZones = new Set(zones.map((zone) => zone.id));
   const hits = [...text.toLowerCase().matchAll(MATCHER.expression)]
     .map((match) => MATCHER.terms.get(match[1].toLowerCase()))
     .filter((term): term is NonNullable<typeof term> => term !== undefined);
   const patches: CommandPatch[] = [];
-  let zone: string | null = null;
+  let zone: string | null = focus;
   let colorDone = false;
   let pendingPatch = false;
   let pendingRaise = false;
@@ -267,12 +269,16 @@ export function materialsFor(zoneId: string): MaterialPreset[] {
       return ['métal', 'résine mate', 'cuir mat'];
     case 'couture':
       return ['coton lourd', 'microfibre haute densité'];
+    case 'cordon':
+      return ['coton lourd', 'cuir mat', 'microfibre haute densité'];
+    case 'ceinture':
     case 'bords':
       return ['maille épaisse', 'molleton', 'coton lourd'];
     case 'corps':
     case 'manches':
     case 'col':
     case 'poches':
+    case 'bandes':
       return FABRICS;
     default:
       return [...MATERIALS];
@@ -367,4 +373,55 @@ export function tonalSeam(hex: HexColor): HexColor {
   const value = Number.parseInt(hex.slice(1), 16);
   const channel = (shift: number) => Math.round(((value >> shift) & 255) * 0.8);
   return `#${[16, 8, 0].map((shift) => channel(shift).toString(16).padStart(2, '0')).join('')}` as HexColor;
+}
+
+/**
+ * Retire un fond uni en partant des bords de l'image. Fait sur l'appareil, sans envoyer la photo.
+ * Renvoie null si le fond n'est pas assez uni pour être retiré proprement.
+ */
+export function removePlainBackground(image: HTMLImageElement): string | null {
+  const scale = Math.min(1, 1000 / Math.max(image.naturalWidth, image.naturalHeight));
+  const width = Math.max(1, Math.round(image.naturalWidth * scale));
+  const height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) return null;
+  context.drawImage(image, 0, 0, width, height);
+  const picture = context.getImageData(0, 0, width, height);
+  const { data } = picture;
+  const seen = new Uint8Array(width * height);
+  const stack: number[] = [];
+  const near = (a: number, b: number, limit: number) => (
+    Math.abs(data[a * 4] - data[b * 4])
+    + Math.abs(data[a * 4 + 1] - data[b * 4 + 1])
+    + Math.abs(data[a * 4 + 2] - data[b * 4 + 2]) < limit
+  );
+  const corners = [0, width - 1, (height - 1) * width, height * width - 1];
+  corners.forEach((corner) => {
+    seen[corner] = 1;
+    stack.push(corner);
+  });
+  let removed = 0;
+  while (stack.length) {
+    const pixel = stack.pop() as number;
+    removed += 1;
+    const x = pixel % width;
+    const y = (pixel - x) / width;
+    const next = [x > 0 ? pixel - 1 : -1, x < width - 1 ? pixel + 1 : -1, y > 0 ? pixel - width : -1, y < height - 1 ? pixel + width : -1];
+    next.forEach((neighbour) => {
+      if (neighbour < 0 || seen[neighbour]) return;
+      // Proche du pixel voisin et d'un coin : suit un dégradé sans mordre sur le produit.
+      if (near(pixel, neighbour, 18) && corners.some((corner) => near(corner, neighbour, 110))) {
+        seen[neighbour] = 1;
+        stack.push(neighbour);
+      }
+    });
+  }
+  const share = removed / (width * height);
+  if (share < 0.08 || share > 0.97) return null;
+  for (let pixel = 0; pixel < seen.length; pixel += 1) if (seen[pixel]) data[pixel * 4 + 3] = 0;
+  context.putImageData(picture, 0, 0);
+  return canvas.toDataURL('image/png');
 }
