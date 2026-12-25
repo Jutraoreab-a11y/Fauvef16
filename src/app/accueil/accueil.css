@@ -21,9 +21,9 @@
 .home-nav nav { display: flex; gap: 24px; margin: 0 auto; color: var(--soft); font-size: 15px; }
 .home-nav nav a:hover { color: var(--ink); }
 .home-brand { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
-.home-cta { display: inline-block; padding: 15px 26px; border-radius: 13px; background: var(--accent); color: #17130a !important; font-weight: 650; transition: background 0.15s; }
+.home-cta { display: inline-block; padding: 15px 26px; border-radius: 999px; background: var(--accent); color: #17130a !important; font-weight: 650; transition: background 0.15s; }
 .home-cta:hover { background: #f0c75f; }
-.small-cta { padding: 9px 16px; border-radius: 11px; font-size: 15px; white-space: nowrap; }
+.small-cta { padding: 9px 16px; border-radius: 999px; font-size: 15px; white-space: nowrap; }
 
 .home-hero { padding: clamp(52px, 8vh, 96px) 20px 0; text-align: center; }
 .home-hero > p { max-width: 50ch; margin: 20px auto 28px; color: var(--soft); font-size: 19px; }
